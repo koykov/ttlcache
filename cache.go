@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/koykov/bitset"
 )
 
 type Cache[T any] interface {
@@ -19,6 +21,7 @@ type Cache[T any] interface {
 }
 
 type cache[T any] struct {
+	bitset.Bitset
 	status  uint32
 	conf    *Config[T]
 	buckets []bucket[T]
@@ -26,6 +29,9 @@ type cache[T any] struct {
 }
 
 func New[T any](conf *Config[T]) (Cache[T], error) {
+	if conf == nil {
+		return nil, ErrNoConfig
+	}
 	c := &cache[T]{
 		status: cacheStatusActive,
 		conf:   conf.Copy(),
@@ -75,6 +81,12 @@ func (c *cache[T]) Extract(key string) (T, error) {
 }
 
 func (c *cache[T]) Close() error {
+	if atomic.LoadUint32(&c.status) == cacheStatusClosed {
+		return nil
+	}
+	if c.CheckBit(flagDumpLoading) {
+		return ErrLoading
+	}
 	atomic.StoreUint32(&c.status, cacheStatusClosed)
 	c.conf.Clock.Stop()
 	return c.bulkClose()
@@ -113,6 +125,8 @@ func (c *cache[T]) dump() error {
 }
 
 func (c *cache[T]) load() (int, error) {
+	defer c.SetBit(flagDumpLoading, false)
+
 	stream := make(chan Entry, c.conf.DumpReadBuffer)
 	var wg sync.WaitGroup
 	for i := uint(0); i < c.conf.DumpReadWorkers; i++ {
@@ -217,14 +231,14 @@ func (c *cache[T]) l() Logger {
 }
 
 func (c *cache[T]) init() error {
-	if c.conf == nil {
-		return ErrNoConfig
-	}
 	if c.conf.Hasher == nil {
 		return ErrNoHasher
 	}
 	if c.conf.Buckets == 0 {
 		return ErrNoBuckets
+	}
+	if c.conf.Size < uint64(c.conf.Buckets) {
+		return ErrBadSize
 	}
 
 	if c.conf.MetricsWriter == nil {
@@ -298,6 +312,7 @@ func (c *cache[T]) init() error {
 				}
 			}
 		}
+		c.SetBit(flagDumpLoading, true)
 		if c.conf.DumpReadAsync {
 			go fn()
 		} else {

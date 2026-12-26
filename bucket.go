@@ -62,8 +62,7 @@ func (b *bucket[T]) get(hkey uint64) (T, error) {
 	)
 	if i, ok = b.idx[hkey]; ok {
 		e := &b.buf[i]
-		deadline := now.Add(b.conf.TTLInterval).UnixNano()
-		if e.timestamp+deadline < now.UnixNano() {
+		if e.timestamp+int64(b.conf.TTLInterval) < now.UnixNano() {
 			b.mw().Expire(b.id)
 			return b.null, ErrExpire
 		}
@@ -93,8 +92,7 @@ func (b *bucket[T]) extract(hkey uint64) (T, error) {
 	)
 	if i, ok = b.idx[hkey]; ok {
 		e := &b.buf[i]
-		deadline := now.Add(b.conf.TTLInterval).UnixNano()
-		if e.timestamp+deadline < now.UnixNano() {
+		if e.timestamp+int64(b.conf.TTLInterval) < now.UnixNano() {
 			b.mw().Expire(b.id)
 			return b.null, ErrExpire
 		}

@@ -3,10 +3,11 @@ module github.com/koykov/ttlcache
 go 1.22
 
 require (
-	github.com/koykov/bytealg v1.0.8-0.20251031201802-4eb0aa96e1e9
+	github.com/koykov/bitset v1.0.0
+	github.com/koykov/bytealg v1.0.8-0.20260825085744-3d066af81b71
 	github.com/koykov/byteconv v1.0.1
-	github.com/koykov/clock v1.1.6
-	github.com/koykov/simd v0.0.14
+	github.com/koykov/clock v1.1.7-0.20261130125005-124390e0543c
+	github.com/koykov/simd v0.1.1
 	github.com/stretchr/testify v1.11.1
 )
 

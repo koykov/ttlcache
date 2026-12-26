@@ -107,7 +107,7 @@ var (
 func init() {
 	size = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "ttlcache_size",
-		Help: "Total, used and free cache (bucket) size in bytes.",
+		Help: "Total, used and free cache (bucket) size.",
 	}, []string{"cache", "bucket"})
 	io = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "ttlcache_io",

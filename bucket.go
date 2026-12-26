@@ -2,6 +2,7 @@ package ttlcache
 
 import (
 	"sync"
+	"time"
 
 	"github.com/koykov/simd/memcpy"
 )
@@ -25,15 +26,9 @@ func (b *bucket[T]) set(hkey uint64, value T) error {
 }
 
 func (b *bucket[T]) setLF(hkey uint64, value T, timestamp int64) error {
-	if b.size > 0 && uint64(len(b.idx)) > b.size {
-		defer b.mw().Overflow(b.id)
-		return ErrOverflow
-	}
-
 	now := b.clk().Now()
-	defer b.mw().Set(b.id, b.clk().Now().Sub(now))
 	if timestamp < 0 {
-		timestamp = now.UnixNano()
+		timestamp = now.Unix()
 	}
 	if i, ok := b.idx[hkey]; ok {
 		b.buf[i] = entry[T]{
@@ -43,12 +38,17 @@ func (b *bucket[T]) setLF(hkey uint64, value T, timestamp int64) error {
 		}
 		return ErrOK
 	}
+	if b.size > 0 && uint64(len(b.idx)) >= b.size {
+		b.mw().Overflow(b.id)
+		return ErrOverflow
+	}
 	b.buf = append(b.buf, entry[T]{
 		payload:   value,
 		hkey:      hkey,
 		timestamp: timestamp,
 	})
 	b.idx[hkey] = uint(len(b.buf) - 1)
+	b.mw().Set(b.id, b.clk().Now().Sub(now))
 	return ErrOK
 }
 
@@ -62,8 +62,7 @@ func (b *bucket[T]) get(hkey uint64) (T, error) {
 	)
 	if i, ok = b.idx[hkey]; ok {
 		e := &b.buf[i]
-		deadline := now.Add(b.conf.TTLInterval).UnixNano()
-		if e.timestamp+deadline < now.UnixNano() {
+		if e.timestamp+int64(b.conf.TTLInterval/time.Second) < now.Unix() {
 			b.mw().Expire(b.id)
 			return b.null, ErrExpire
 		}
@@ -93,21 +92,21 @@ func (b *bucket[T]) extract(hkey uint64) (T, error) {
 	)
 	if i, ok = b.idx[hkey]; ok {
 		e := &b.buf[i]
-		deadline := now.Add(b.conf.TTLInterval).UnixNano()
-		if e.timestamp+deadline < now.UnixNano() {
+		if e.timestamp+int64(b.conf.TTLInterval/time.Second) < now.Unix() {
 			b.mw().Expire(b.id)
 			return b.null, ErrExpire
 		}
 		b.mw().Hit(b.id, b.clk().Now().Sub(now))
+		payload := b.buf[i].payload
 		b.evictLF(i, b.mw().Extract)
-		return e.payload, nil
+		return payload, nil
 	}
 	b.mw().Miss(b.id)
 	return b.null, ErrNotFound
 }
 
 func (b *bucket[T]) evict() error {
-	now := b.clk().Now().UnixNano()
+	now := b.clk().Now().Unix()
 	var c int
 	b.mux.Lock()
 	defer func() {
@@ -117,7 +116,7 @@ func (b *bucket[T]) evict() error {
 		b.mux.Unlock()
 	}()
 	for i := 0; i < len(b.buf); i++ {
-		if now-b.buf[i].timestamp > int64(b.conf.TTLInterval) {
+		if now-b.buf[i].timestamp > int64(b.conf.TTLInterval/time.Second) {
 			b.evictLF(uint(i), b.mw().Evict)
 			c++
 		}
@@ -171,6 +170,7 @@ func (b *bucket[T]) reset() error {
 	b.buf = b.buf[:0]
 	for k := range b.idx {
 		delete(b.idx, k)
+		b.mw().Evict(b.id)
 	}
 	return ErrOK
 }

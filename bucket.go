@@ -32,7 +32,6 @@ func (b *bucket[T]) setLF(hkey uint64, value T, timestamp int64) error {
 	}
 
 	now := b.clk().Now()
-	defer b.mw().Set(b.id, b.clk().Now().Sub(now))
 	if timestamp < 0 {
 		timestamp = now.Unix()
 	}
@@ -50,6 +49,7 @@ func (b *bucket[T]) setLF(hkey uint64, value T, timestamp int64) error {
 		timestamp: timestamp,
 	})
 	b.idx[hkey] = uint(len(b.buf) - 1)
+	b.mw().Set(b.id, b.clk().Now().Sub(now))
 	return ErrOK
 }
 
@@ -171,6 +171,7 @@ func (b *bucket[T]) reset() error {
 	b.buf = b.buf[:0]
 	for k := range b.idx {
 		delete(b.idx, k)
+		b.mw().Evict(b.id)
 	}
 	return ErrOK
 }

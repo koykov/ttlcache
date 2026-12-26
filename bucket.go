@@ -97,8 +97,9 @@ func (b *bucket[T]) extract(hkey uint64) (T, error) {
 			return b.null, ErrExpire
 		}
 		b.mw().Hit(b.id, b.clk().Now().Sub(now))
+		payload := b.buf[i].payload
 		b.evictLF(i, b.mw().Extract)
-		return e.payload, nil
+		return payload, nil
 	}
 	b.mw().Miss(b.id)
 	return b.null, ErrNotFound

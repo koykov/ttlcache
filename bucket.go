@@ -3,8 +3,6 @@ package ttlcache
 import (
 	"sync"
 	"time"
-
-	"github.com/koykov/simd/memcpy"
 )
 
 type bucket[T any] struct {
@@ -149,15 +147,16 @@ func (b *bucket[T]) dump() (err error) {
 	defer b.mux.RUnlock()
 	for i := 0; i < len(b.buf); i++ {
 		e := b.buf[i]
-		b.bbuf, _, _ = b.conf.DumpEncoder.Encode(b.bbuf[:0], e.payload)
+		if b.bbuf, _, err = b.conf.DumpEncoder.Encode(b.bbuf[:0], e.payload); err != nil {
+			return
+		}
 		oe := Entry{
 			Key:    e.hkey,
-			Body:   make([]byte, len(b.bbuf)),
+			Body:   b.bbuf, // will copy in writer
 			Expire: uint32(e.timestamp),
 		}
-		memcpy.Copy(oe.Body, b.bbuf)
 		if _, err = b.conf.DumpWriter.Write(oe); err != nil {
-			return err
+			return
 		}
 		b.mw().Dump(b.id)
 	}

@@ -237,7 +237,7 @@ func (c *cache[T]) init() error {
 	if c.conf.Buckets == 0 {
 		return ErrNoBuckets
 	}
-	if c.conf.Size < uint64(c.conf.Buckets) {
+	if c.conf.Size > 0 && c.conf.Size < uint64(c.conf.Buckets) {
 		return ErrBadSize
 	}
 

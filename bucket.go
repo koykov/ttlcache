@@ -26,11 +26,6 @@ func (b *bucket[T]) set(hkey uint64, value T) error {
 }
 
 func (b *bucket[T]) setLF(hkey uint64, value T, timestamp int64) error {
-	if b.size > 0 && uint64(len(b.idx)) > b.size {
-		defer b.mw().Overflow(b.id)
-		return ErrOverflow
-	}
-
 	now := b.clk().Now()
 	if timestamp < 0 {
 		timestamp = now.Unix()
@@ -42,6 +37,10 @@ func (b *bucket[T]) setLF(hkey uint64, value T, timestamp int64) error {
 			timestamp: timestamp,
 		}
 		return ErrOK
+	}
+	if b.size > 0 && uint64(len(b.idx)) >= b.size {
+		b.mw().Overflow(b.id)
+		return ErrOverflow
 	}
 	b.buf = append(b.buf, entry[T]{
 		payload:   value,

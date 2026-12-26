@@ -2,6 +2,7 @@ package ttlcache
 
 import (
 	"sync"
+	"time"
 
 	"github.com/koykov/simd/memcpy"
 )
@@ -33,7 +34,7 @@ func (b *bucket[T]) setLF(hkey uint64, value T, timestamp int64) error {
 	now := b.clk().Now()
 	defer b.mw().Set(b.id, b.clk().Now().Sub(now))
 	if timestamp < 0 {
-		timestamp = now.UnixNano()
+		timestamp = now.Unix()
 	}
 	if i, ok := b.idx[hkey]; ok {
 		b.buf[i] = entry[T]{
@@ -62,7 +63,7 @@ func (b *bucket[T]) get(hkey uint64) (T, error) {
 	)
 	if i, ok = b.idx[hkey]; ok {
 		e := &b.buf[i]
-		if e.timestamp+int64(b.conf.TTLInterval) < now.UnixNano() {
+		if e.timestamp+int64(b.conf.TTLInterval/time.Second) < now.Unix() {
 			b.mw().Expire(b.id)
 			return b.null, ErrExpire
 		}
@@ -92,7 +93,7 @@ func (b *bucket[T]) extract(hkey uint64) (T, error) {
 	)
 	if i, ok = b.idx[hkey]; ok {
 		e := &b.buf[i]
-		if e.timestamp+int64(b.conf.TTLInterval) < now.UnixNano() {
+		if e.timestamp+int64(b.conf.TTLInterval/time.Second) < now.Unix() {
 			b.mw().Expire(b.id)
 			return b.null, ErrExpire
 		}
@@ -106,7 +107,7 @@ func (b *bucket[T]) extract(hkey uint64) (T, error) {
 }
 
 func (b *bucket[T]) evict() error {
-	now := b.clk().Now().UnixNano()
+	now := b.clk().Now().Unix()
 	var c int
 	b.mux.Lock()
 	defer func() {
@@ -116,7 +117,7 @@ func (b *bucket[T]) evict() error {
 		b.mux.Unlock()
 	}()
 	for i := 0; i < len(b.buf); i++ {
-		if now-b.buf[i].timestamp > int64(b.conf.TTLInterval) {
+		if now-b.buf[i].timestamp > int64(b.conf.TTLInterval/time.Second) {
 			b.evictLF(uint(i), b.mw().Evict)
 			c++
 		}

@@ -1,6 +1,7 @@
 package ttlcache
 
 import (
+	"errors"
 	"io"
 	"reflect"
 	"strconv"
@@ -177,6 +178,12 @@ func (c *cache[T]) bulkExec(workers uint, op string, fn func(b *bucket[T]) error
 	if workers == 0 || workers > c.conf.Buckets {
 		workers = c.conf.Buckets
 	}
+
+	var (
+		mux  sync.Mutex
+		errs []error
+	)
+
 	bucketQueue := make(chan uint, workers)
 	var wg sync.WaitGroup
 	for i := uint(0); i < workers; i++ {
@@ -186,8 +193,13 @@ func (c *cache[T]) bulkExec(workers uint, op string, fn func(b *bucket[T]) error
 			for {
 				if idx, ok := <-bucketQueue; ok {
 					bkt := &c.buckets[idx]
-					if err := fn(bkt); err != nil && c.l() != nil {
-						c.l().Printf("bucket #%d: %s failed with error '%s'\n", idx, op, err.Error())
+					if err := fn(bkt); err != nil {
+						if c.l() != nil {
+							c.l().Printf("bucket #%d: %s failed with error '%s'\n", idx, op, err.Error())
+						}
+						mux.Lock()
+						errs = append(errs, err)
+						mux.Unlock()
 					}
 					continue
 				}
@@ -207,7 +219,14 @@ func (c *cache[T]) bulkExec(workers uint, op string, fn func(b *bucket[T]) error
 
 	wg.Wait()
 
-	return nil
+	switch {
+	case len(errs) > 1:
+		return errors.Join(errs...)
+	case len(errs) == 1:
+		return errs[0]
+	default:
+		return nil
+	}
 }
 
 func (c *cache[T]) checkCache(allow uint32) error {

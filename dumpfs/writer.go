@@ -80,7 +80,7 @@ func (w *writer) Write(entry ttlcache.Entry) (n int, err error) {
 func (w *writer) Flush() (err error) {
 	w.mux.Lock()
 	defer w.mux.Unlock()
-	if w.f == nil {
+	if w.f == nil && len(w.buf) == 0 {
 		return
 	}
 
@@ -90,11 +90,14 @@ func (w *writer) Flush() (err error) {
 		}
 	}
 
+	if err = w.f.Sync(); err != nil {
+		return
+	}
 	if err = w.f.Close(); err != nil {
 		return
 	}
-	err = os.Rename(w.ft, w.fd)
 	w.f = nil
+	err = os.Rename(w.ft, w.fd)
 
 	return
 }

@@ -93,6 +93,9 @@ func (c *cache[T]) Close() error {
 }
 
 func (c *cache[T]) Reset() error {
+	if err := c.checkCache(cacheStatusActive); err != nil {
+		return err
+	}
 	return c.bulkReset()
 }
 
@@ -256,6 +259,21 @@ func (c *cache[T]) init() error {
 	if c.conf.Size > 0 && c.conf.Size < uint64(c.conf.Buckets) {
 		return ErrBadSize
 	}
+	if c.conf.TTLInterval < 0 {
+		return ErrBadTTL
+	}
+	if c.conf.TTLInterval > 0 && c.conf.TTLInterval < time.Second {
+		return ErrShortTTL
+	}
+	if c.conf.EvictInterval < 0 {
+		return ErrBadEvictInterval
+	}
+	if (c.conf.DumpWriter == nil) != (c.conf.DumpEncoder == nil) {
+		return ErrBadDumpConfig
+	}
+	if (c.conf.DumpReader == nil) != (c.conf.DumpDecoder == nil) {
+		return ErrBadDumpConfig
+	}
 
 	if c.conf.MetricsWriter == nil {
 		c.conf.MetricsWriter = dummyMW{}
@@ -284,9 +302,6 @@ func (c *cache[T]) init() error {
 	}
 
 	if c.conf.TTLInterval > 0 {
-		if c.conf.TTLInterval < time.Second {
-			return ErrShortTTL
-		}
 		if c.conf.EvictInterval == 0 {
 			c.conf.EvictInterval = c.conf.TTLInterval / 2
 		}

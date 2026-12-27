@@ -27,6 +27,9 @@ type Config[T any] struct {
 }
 
 func (c *Config[T]) Copy() *Config[T] {
+	if c == nil {
+		return nil
+	}
 	cpy := *c
 	return &cpy
 }

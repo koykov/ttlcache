@@ -18,7 +18,10 @@ type Writer interface {
 	Flush() error
 }
 
-const defaultBlockSIze = 4096
+const (
+	defaultBlockSize  = 4096
+	defaultBufferSize = 4096
+)
 
 type writer struct {
 	bs  uint64
@@ -103,11 +106,12 @@ func (w *writer) init() error {
 		return ErrDirNoWR
 	}
 	if w.bsz = blockSizeOf(dir); w.bsz == 0 {
-		w.bsz = defaultBlockSIze
+		w.bsz = defaultBlockSize
 	}
-	if w.bs > 0 {
-		w.buf = make([]byte, 0, w.bs)
+	if w.bs == 0 {
+		w.bs = defaultBufferSize
 	}
+	w.buf = make([]byte, 0, w.bs)
 	return nil
 }
 

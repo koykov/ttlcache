@@ -52,18 +52,26 @@ func (n *NativeClock) Now() time.Time {
 func (n *NativeClock) Jump(_ time.Duration) {}
 
 func (n *NativeClock) Schedule(d time.Duration, fn func()) {
+	if d <= 0 || fn == nil {
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	n.mux.Lock()
 	n.cancel = append(n.cancel, cancel)
 	n.mux.Unlock()
 	go func(ctx context.Context) {
 		t := time.NewTicker(d)
+		defer t.Stop()
 		for {
 			select {
 			case <-t.C:
-				fn()
+				func() {
+					defer func() {
+						_ = recover()
+					}()
+					fn()
+				}()
 			case <-ctx.Done():
-				t.Stop()
 				return
 			}
 		}

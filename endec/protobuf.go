@@ -15,8 +15,9 @@ func (t Protobuf[T]) Encode(dst []byte, v T) ([]byte, int, error) {
 	default:
 		return dst, 0, ErrPBUnsupportedType
 	}
-	dst = bytealg.Grow(dst, m.Size())
-	n, err := m.MarshalTo(dst)
+	off := len(dst)
+	dst = bytealg.GrowDelta(dst, m.Size())
+	n, err := m.MarshalTo(dst[off:])
 	return dst, n, err
 }
 

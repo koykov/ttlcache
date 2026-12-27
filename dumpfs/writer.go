@@ -18,7 +18,10 @@ type Writer interface {
 	Flush() error
 }
 
-const defaultBlockSIze = 4096
+const (
+	defaultBlockSize  = 4096
+	defaultBufferSize = 4096
+)
 
 type writer struct {
 	bs  uint64
@@ -77,6 +80,9 @@ func (w *writer) Write(entry ttlcache.Entry) (n int, err error) {
 func (w *writer) Flush() (err error) {
 	w.mux.Lock()
 	defer w.mux.Unlock()
+	if w.f == nil && len(w.buf) == 0 {
+		return
+	}
 
 	if len(w.buf) > 0 {
 		if err = w.flushBuf(); err != nil {
@@ -84,11 +90,14 @@ func (w *writer) Flush() (err error) {
 		}
 	}
 
+	if err = w.f.Sync(); err != nil {
+		return
+	}
 	if err = w.f.Close(); err != nil {
 		return
 	}
-	err = os.Rename(w.ft, w.fd)
 	w.f = nil
+	err = os.Rename(w.ft, w.fd)
 
 	return
 }
@@ -103,11 +112,12 @@ func (w *writer) init() error {
 		return ErrDirNoWR
 	}
 	if w.bsz = blockSizeOf(dir); w.bsz == 0 {
-		w.bsz = defaultBlockSIze
+		w.bsz = defaultBlockSize
 	}
-	if w.bs > 0 {
-		w.buf = make([]byte, 0, w.bs)
+	if w.bs == 0 {
+		w.bs = defaultBufferSize
 	}
+	w.buf = make([]byte, 0, w.bs)
 	return nil
 }
 

@@ -127,6 +127,9 @@ func (c *cache[T]) dump() error {
 func (c *cache[T]) load() (int, error) {
 	defer c.SetBit(flagDumpLoading, false)
 
+	merr := newMultierr(50)
+	var lc atomic.Uint64
+
 	stream := make(chan Entry, c.conf.DumpReadBuffer)
 	var wg sync.WaitGroup
 	for i := uint(0); i < c.conf.DumpReadWorkers; i++ {
@@ -143,40 +146,50 @@ func (c *cache[T]) load() (int, error) {
 					var t T
 					t = c.ensureValue(t)
 					if err := c.conf.DumpDecoder.Decode(&t, e.Body); err != nil {
+						merr.add(err)
 						continue
 					}
 					bkt.svcLock()
-					_ = bkt.setLF(e.Key, t, int64(e.Expire))
+					if err := bkt.setLF(e.Key, t, int64(e.Expire)); err != nil {
+						bkt.svcUnlock()
+						merr.add(err)
+						continue
+					}
 					bkt.svcUnlock()
+					lc.Add(1)
 					c.mw().Load(bkt.id)
 				}
 			}
 		}()
 	}
 
-	var lc int
 	for {
 		e, err := c.conf.DumpReader.Read()
 		if err != nil {
 			close(stream)
-			if err != io.EOF && c.l() != nil {
-				c.l().Printf("dump load interrupt due to error: %s", err.Error())
+			if err != io.EOF {
+				if c.l() != nil {
+					c.l().Printf("dump load interrupt due to error: %s", err.Error())
+				}
+				merr.add(err)
 			}
 			break
 		}
 		stream <- e
-		lc++
 	}
 
 	wg.Wait()
 
-	return lc, nil
+	return int(lc.Load()), merr.join()
 }
 
 func (c *cache[T]) bulkExec(workers uint, op string, fn func(b *bucket[T]) error) error {
 	if workers == 0 || workers > c.conf.Buckets {
 		workers = c.conf.Buckets
 	}
+
+	merr := newMultierr(50)
+
 	bucketQueue := make(chan uint, workers)
 	var wg sync.WaitGroup
 	for i := uint(0); i < workers; i++ {
@@ -186,8 +199,11 @@ func (c *cache[T]) bulkExec(workers uint, op string, fn func(b *bucket[T]) error
 			for {
 				if idx, ok := <-bucketQueue; ok {
 					bkt := &c.buckets[idx]
-					if err := fn(bkt); err != nil && c.l() != nil {
-						c.l().Printf("bucket #%d: %s failed with error '%s'\n", idx, op, err.Error())
+					if err := fn(bkt); err != nil {
+						if c.l() != nil {
+							c.l().Printf("bucket #%d: %s failed with error '%s'\n", idx, op, err.Error())
+						}
+						merr.add(err)
 					}
 					continue
 				}
@@ -207,7 +223,7 @@ func (c *cache[T]) bulkExec(workers uint, op string, fn func(b *bucket[T]) error
 
 	wg.Wait()
 
-	return nil
+	return merr.join()
 }
 
 func (c *cache[T]) checkCache(allow uint32) error {
@@ -237,7 +253,7 @@ func (c *cache[T]) init() error {
 	if c.conf.Buckets == 0 {
 		return ErrNoBuckets
 	}
-	if c.conf.Size < uint64(c.conf.Buckets) {
+	if c.conf.Size > 0 && c.conf.Size < uint64(c.conf.Buckets) {
 		return ErrBadSize
 	}
 

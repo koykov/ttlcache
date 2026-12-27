@@ -93,6 +93,9 @@ func (c *cache[T]) Close() error {
 }
 
 func (c *cache[T]) Reset() error {
+	if err := c.checkCache(cacheStatusActive); err != nil {
+		return err
+	}
 	return c.bulkReset()
 }
 

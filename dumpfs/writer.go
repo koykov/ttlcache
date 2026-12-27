@@ -80,6 +80,9 @@ func (w *writer) Write(entry ttlcache.Entry) (n int, err error) {
 func (w *writer) Flush() (err error) {
 	w.mux.Lock()
 	defer w.mux.Unlock()
+	if w.f == nil {
+		return
+	}
 
 	if len(w.buf) > 0 {
 		if err = w.flushBuf(); err != nil {

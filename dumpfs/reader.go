@@ -21,6 +21,7 @@ type reader struct {
 	mux sync.Mutex
 	f   *os.File
 	buf []byte
+	sz  int64
 }
 
 func NewReader(filepath string, options ...ROption) (Reader, error) {
@@ -45,6 +46,13 @@ func (r *reader) Read() (e ttlcache.Entry, err error) {
 		if r.f, err = os.OpenFile(r.fp, os.O_RDONLY, 0644); err != nil {
 			return
 		}
+		var fi os.FileInfo
+		if fi, err = r.f.Stat(); err != nil {
+			_ = r.f.Close()
+			r.f = nil
+			return
+		}
+		r.sz = fi.Size()
 	}
 
 	r.buf = r.buf[:0]
@@ -61,8 +69,18 @@ func (r *reader) Read() (e ttlcache.Entry, err error) {
 	if _, err = io.ReadAtLeast(r.f, r.buf[off:], 4); err != nil {
 		return
 	}
-	l = int(binary.LittleEndian.Uint32(r.buf[off:]))
+	l32 := binary.LittleEndian.Uint32(r.buf[off:])
 	off += 4
+	cur, serr := r.f.Seek(0, io.SeekCurrent)
+	if serr != nil {
+		err = serr
+		return
+	}
+	if int64(l32) > r.sz-cur-4 {
+		err = ErrCorruptEntry
+		return
+	}
+	l = int(l32)
 	blo := off
 	r.buf = bytealg.GrowDelta(r.buf, l)
 	if _, err = io.ReadAtLeast(r.f, r.buf[off:], l); err != nil {
